@@ -9,7 +9,7 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Progress } from "@/components/ui/progress"
 import { Badge } from "@/components/ui/badge"
 
-interface FileWithPreview extends File {
+export interface FileWithPreview extends File {
   id: string
   preview?: string
   status: 'uploading' | 'success' | 'error'
@@ -38,12 +38,15 @@ export function FileUploadZone({
   const processFiles = useCallback((fileList: FileList) => {
     const newFiles: FileWithPreview[] = Array.from(fileList)
       .slice(0, maxFiles - files.length)
-      .map((file) => ({
-        ...file,
-        id: crypto.randomUUID(),
-        status: 'uploading' as const,
-        progress: 0
-      }))
+      .map((file) => {
+        const withMeta = Object.assign(file, {
+          id: crypto.randomUUID(),
+          status: 'uploading' as const,
+          progress: 0,
+        }) as FileWithPreview
+
+        return withMeta
+      })
 
     setFiles(prev => [...prev, ...newFiles])
     onFilesSelected?.(newFiles)
@@ -56,6 +59,10 @@ export function FileUploadZone({
             const newProgress = Math.min(f.progress + Math.random() * 30, 100)
             return {
               ...f,
+              name: f.name,
+              size: f.size,
+              type: f.type,
+              lastModified: f.lastModified,
               progress: newProgress,
               status: newProgress === 100 ? 'success' : 'uploading'
             }
@@ -67,7 +74,17 @@ export function FileUploadZone({
       setTimeout(() => {
         clearInterval(interval)
         setFiles(prev => prev.map(f => 
-          f.id === file.id ? { ...f, progress: 100, status: 'success' } : f
+          f.id === file.id
+            ? {
+                ...f,
+                name: f.name,
+                size: f.size,
+                type: f.type,
+                lastModified: f.lastModified,
+                progress: 100,
+                status: 'success'
+              }
+            : f
         ))
       }, 2000 + index * 500)
     })
@@ -101,7 +118,8 @@ export function FileUploadZone({
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
   }
 
-  const getFileIcon = (fileName: string) => {
+  const getFileIcon = (fileName?: string) => {
+    if (!fileName) return '📦'
     const ext = fileName.split('.').pop()?.toLowerCase()
     switch (ext) {
       case 'pdf': return '📄'
@@ -199,7 +217,7 @@ export function FileUploadZone({
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-medium text-foreground truncate">
-                        {file.name}
+                        {file.name ?? 'Unnamed file'}
                       </p>
                       <Badge
                         variant={

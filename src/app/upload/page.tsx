@@ -1,9 +1,14 @@
+"use client"
+
+import { useCallback, useEffect, useRef, useState } from "react"
+
 import { Separator } from "@/components/ui/separator"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { PageHeader } from "@/components/shared/page-header"
-import { FileUploadZone } from "@/components/upload/file-upload-zone"
+import { FileUploadZone, type FileWithPreview } from "@/components/upload/file-upload-zone"
 import { UrlInput } from "@/components/upload/url-input"
+import type { UploadedSource } from "@/types/uploads"
 
 const supportedFormats = [
   {
@@ -50,7 +55,219 @@ const processingSteps = [
   }
 ]
 
+type FeedbackTone = "success" | "error"
+
+interface ExtractedArticleSummary {
+  title: string
+  url: string
+  wordCount: number
+  estimatedReadTime: number
+  status: "processing" | "success" | "error"
+}
+
+const MAX_TEXT_CHARS = 200_000
+const AVERAGE_WORDS_PER_MINUTE = 150
+
+type UploadStatus = UploadedSource["status"]
+
+interface ParsedFileResult {
+  content: string
+  wordCount?: number
+  estimatedDurationMinutes?: number
+  status: UploadStatus
+  description: string
+  mimeType?: string
+  metadata?: Record<string, unknown>
+}
+
+const normalizeText = (text: string) => text.replace(/\r\n?/g, "\n").trim()
+
+const countWords = (text: string) => {
+  if (!text) return 0
+  return text.trim().split(/\s+/).filter(Boolean).length
+}
+
+const estimateDurationMinutes = (wordCount: number) => {
+  if (wordCount <= 0) return undefined
+  return Math.max(1, Math.round(wordCount / AVERAGE_WORDS_PER_MINUTE))
+}
+
+async function extractFileContent(file: File): Promise<ParsedFileResult> {
+  const extension = file.name?.split(".").pop()?.toLowerCase() ?? ""
+  const isPlainText = file.type.startsWith("text/") || ["txt", "md", "csv", "json"].includes(extension)
+
+  if (isPlainText) {
+    try {
+      let raw = await file.text()
+      raw = normalizeText(raw)
+
+      let truncated = false
+      if (raw.length > MAX_TEXT_CHARS) {
+        raw = raw.slice(0, MAX_TEXT_CHARS)
+        truncated = true
+      }
+
+      const wordCount = countWords(raw)
+      const metadata: Record<string, unknown> = {
+        parser: "plain-text",
+      }
+      if (extension) metadata.extension = extension
+      if (truncated) metadata.truncatedTo = MAX_TEXT_CHARS
+
+      return {
+        content: raw,
+        wordCount,
+        estimatedDurationMinutes: estimateDurationMinutes(wordCount),
+        status: "ready",
+        description: truncated
+          ? `Uploaded file ${file.name} (content truncated to ${MAX_TEXT_CHARS.toLocaleString()} chars)`
+          : `Uploaded file ${file.name}`,
+        mimeType: file.type || undefined,
+        metadata,
+      }
+    } catch (error) {
+      const metadata: Record<string, unknown> = {
+        parser: "plain-text",
+        extension,
+      }
+      if (error instanceof Error) {
+        metadata.error = error.message
+      }
+
+      return {
+        content: "",
+        status: "error",
+        description: `Unable to read ${file.name}. Check the console for details.`,
+        mimeType: file.type || undefined,
+        metadata,
+      }
+    }
+  }
+
+  const metadata: Record<string, unknown> = {
+    parser: "pending",
+  }
+  if (extension) metadata.extension = extension
+  if (file.type) metadata.originalMime = file.type
+
+  return {
+    content: "",
+    status: "processing",
+    description: `Parser support queued for ${extension ? `${extension.toUpperCase()} file` : "uploaded file"}.` ,
+    mimeType: file.type || undefined,
+    metadata,
+  }
+}
+
 export default function UploadPage() {
+  const [feedback, setFeedback] = useState<{ message: string; tone: FeedbackTone } | null>(null)
+  const feedbackTimeout = useRef<NodeJS.Timeout | null>(null)
+
+  const showFeedback = useCallback((message: string, tone: FeedbackTone) => {
+    if (feedbackTimeout.current) {
+      clearTimeout(feedbackTimeout.current)
+    }
+    setFeedback({ message, tone })
+    feedbackTimeout.current = setTimeout(() => setFeedback(null), 4000)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimeout.current) {
+        clearTimeout(feedbackTimeout.current)
+      }
+    }
+  }, [])
+
+  const persistUpload = useCallback(async (payload: Record<string, unknown>) => {
+    const response = await fetch("/api/uploads", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+
+    const data = await response.json().catch(() => ({}))
+
+    if (!response.ok) {
+      throw new Error(typeof data.error === "string" ? data.error : "Failed to save upload")
+    }
+    return data.upload as UploadedSource
+  }, [])
+
+  const handleFilesSelected = useCallback(async (selectedFiles: FileWithPreview[]) => {
+    if (!selectedFiles.length) return
+
+    try {
+      await Promise.all(
+        selectedFiles.map(async (file) => {
+          const fileName = file.name ?? "Untitled document"
+          const title = fileName.replace(/\.[^/.]+$/, "") || "Untitled document"
+          const parsed = await extractFileContent(file)
+          const metadata: Record<string, unknown> = {
+            originalFilename: fileName,
+          }
+          if (parsed.metadata) {
+            Object.assign(metadata, parsed.metadata)
+          }
+
+          await persistUpload({
+            filename: fileName,
+            title,
+            description: parsed.description,
+            content: parsed.content,
+            mimeType: parsed.mimeType ?? (file.type || undefined),
+            sizeBytes: file.size,
+            wordCount: parsed.wordCount,
+            estimatedDurationMinutes: parsed.estimatedDurationMinutes,
+            status: parsed.status,
+            sourceType: "file",
+            metadata,
+          })
+        }),
+      )
+
+      showFeedback(
+        `${selectedFiles.length} file${selectedFiles.length > 1 ? "s" : ""} ready on the Generate page.`,
+        "success",
+      )
+    } catch (error) {
+      console.error(error)
+      showFeedback(
+        error instanceof Error ? error.message : "Unable to save uploaded files",
+        "error",
+      )
+    }
+  }, [persistUpload, showFeedback])
+
+  const handleUrlSubmitted = useCallback(async (url: string, extracted: ExtractedArticleSummary) => {
+    try {
+      await persistUpload({
+        filename: extracted.title || url,
+        title: extracted.title || url,
+        description: `URL submitted on ${new Date().toLocaleDateString()}`,
+        content: extracted.status === "success"
+          ? `Placeholder transcription for “${extracted.title}”. Connect the content extractor to populate full text.`
+          : `Content extraction still processing for ${url}.`,
+        sizeBytes: Math.max(0, Math.round((extracted.wordCount || 600) * 6)),
+        wordCount: extracted.wordCount || undefined,
+        estimatedDurationMinutes: extracted.estimatedReadTime || undefined,
+        status: extracted.status === "success" ? "ready" : "processing",
+        sourceType: "url",
+        metadata: {
+          originalUrl: url,
+        },
+      })
+
+      showFeedback(`Saved article “${extracted.title}” for audio generation.`, "success")
+    } catch (error) {
+      console.error(error)
+      showFeedback(
+        error instanceof Error ? error.message : "Unable to save extracted article",
+        "error",
+      )
+    }
+  }, [persistUpload, showFeedback])
+
   return (
     <div className="mx-auto w-full max-w-4xl px-6 py-12 sm:px-8">
       <PageHeader
@@ -69,8 +286,20 @@ export default function UploadPage() {
               Drag and drop your files or click to browse. We support multiple document formats.
             </p>
           </div>
-          
-          <FileUploadZone />
+
+          <FileUploadZone onFilesSelected={handleFilesSelected} />
+
+          {feedback && (
+            <div
+              className={`rounded-md border px-3 py-2 text-sm ${
+                feedback.tone === "success"
+                  ? "border-emerald-500/40 text-emerald-600"
+                  : "border-destructive/40 text-destructive"
+              }`}
+            >
+              {feedback.message}
+            </div>
+          )}
         </section>
 
         <div className="flex items-center gap-4">
@@ -84,11 +313,11 @@ export default function UploadPage() {
           <div className="space-y-2">
             <h2 className="text-2xl font-semibold text-foreground">Extract from Web</h2>
             <p className="text-muted-foreground">
-              Paste any article URL and we'll automatically extract the main content.
+              Paste any article URL and we&apos;ll automatically extract the main content.
             </p>
           </div>
           
-          <UrlInput />
+          <UrlInput onUrlSubmitted={handleUrlSubmitted} />
         </section>
 
         {/* Information Cards */}

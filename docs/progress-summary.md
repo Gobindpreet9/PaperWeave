@@ -1,12 +1,13 @@
 # PodPoiesis Development Progress Summary
 
-## 🎯 Current Status: UI Development Phase
+## 🎯 **Current Status: Interactive Audio Generation Live**
 
 ### ✅ **COMPLETED FEATURES**
 
 #### 1. Foundation & Design System
 - **Next.js 14+ Setup**: App Router, TypeScript, Tailwind CSS
-- **shadcn/ui Integration**: 23+ components customized for dark maroon theme
+- **Audio Integration**: ElevenLabs API integration for audio generation
+- **Interactive Audio Generation**: Live audio preview with loading states and error handling
 - **Design System**: Comprehensive style guide with color tokens, typography, animations
 - **Theme System**: Dark mode with cinematic maroon/rose color palette
 
@@ -22,6 +23,7 @@
 - **File Management**: Status tracking, file removal, validation
 - **Content Preview**: Word count, read time, audio duration estimates
 - **Supported Formats**: PDF, DOCX, EPUB, TXT files
+- **Persistence**: Uploads recorded via `/api/uploads` (in-memory). Refreshing the server resets history.
 
 #### 4. Reusable Components
 - **AppLayout**: Shared navigation with active page indicators
@@ -30,15 +32,16 @@
 - **UI Components**: Buttons, cards, badges, forms with consistent styling
 
 ### 🚧 **IN PROGRESS**
-- **Audio Generation UI** (/generate): Voice selection and format configuration
+- **Library Dashboard**: Needs live data source instead of mock catalogue
+- **Upload Persistence**: Replace in-memory `/api/uploads` store with database/blob storage
 
 ### 📋 **NEXT PRIORITIES**
-1. **Generate Page**: Voice library, format selection, persona prompts
-2. **Library Dashboard**: Audio file management and player
-3. **Settings Pages**: User preferences and RSS feed management
-4. **ElevenLabs Integration**: Voice synthesis API (post-UI)
+1. **Persist Audio Metadata**: Move in-memory audio + upload stores to database + object storage
+2. **Connect Library Dashboard** to real audio metadata, playlists, and analytics
+3. **Credit Accounting & Billing**: Track provider costs, enforce usage tiers, expose remaining credits
+4. **Queue/Background Processing**: Offload long synth tasks, add retry policies, webhooks for completion
 
-## 🎨 **Design Highlights**
+## 🎨 **Design Highlights** (See `plan.md` for full system standards)
 - **Super Dark Maroon Theme**: HSL(349, 83%, 48%) primary with cinematic gradients
 - **Modern Animations**: Hover effects, transitions, micro-interactions
 - **Accessibility**: WCAG AA compliant contrast, keyboard navigation
@@ -57,7 +60,7 @@
 - **Responsive**: Works seamlessly on mobile and desktop
 
 ## 🔄 **Development Approach**
-- **UI-First**: Build all interfaces before backend integration
+- **UI-First**: Completed. Interfaces consolidated into `plan.md` roadmap section.
 - **Component Reusability**: Shared components across pages
 - **Modern Tooling**: Next.js 15, shadcn/ui, Tailwind CSS v4
 - **Clean Code**: Well-structured, maintainable codebase
