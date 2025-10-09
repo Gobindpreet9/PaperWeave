@@ -26,7 +26,7 @@ export default function StyleGuidePage() {
       <main className="relative z-10 mx-auto flex w-full max-w-6xl flex-col gap-20 px-6 pb-24 pt-20 sm:px-8 lg:px-12">
         <div className="flex items-center justify-between">
           <div className="flex flex-col gap-3">
-            <Badge className="w-fit bg-secondary/60 text-xs uppercase tracking-[0.3em] text-secondary-foreground">
+            <Badge className="w-fit bg-secondary/60 text-xs uppercase tracking-[0.3em] text-secondary-foreground"> 
               Development Only
             </Badge>
             <h1 className="text-4xl font-semibold">PodPoiesis Style Guide</h1>
